@@ -95,3 +95,4 @@ def launch_gui() -> None:
     filedialog = _filedialog
     messagebox = _messagebox
     FileOrganizerUI().run()
+
