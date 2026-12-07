@@ -123,4 +123,3 @@ export function downloadZip(entries: ZipEntry[], filename: string): void {
   link.remove();
   URL.revokeObjectURL(url);
 }
-
