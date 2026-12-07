@@ -74,3 +74,4 @@ export function createDemoLibrary(): WorkFile[] {
     make("说明", "这个文件没有扩展名。\n", at(2024, 1, 1)),
   ];
 }
+
