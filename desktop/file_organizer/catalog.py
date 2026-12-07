@@ -54,3 +54,4 @@ def type_map(custom: list[tuple[str, str]]) -> dict[str, str]:
         if clean_ext and clean_name:
             mapping[clean_ext] = clean_name
     return mapping
+
