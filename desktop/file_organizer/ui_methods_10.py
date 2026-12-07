@@ -62,3 +62,4 @@ def _poll(self) -> None:
         pass
     self.root.after(80, self._poll)
 
+
