@@ -109,3 +109,4 @@ def _apply_theme(self) -> None:
     style.map("Treeview", background=[("selected", mist)], foreground=[("selected", ink)])
     style.configure("Pine.Horizontal.TProgressbar", background=pine, troughcolor=line, borderwidth=0, thickness=8)
     style.configure("Vertical.TScrollbar", background=card, troughcolor=paper, arrowcolor=ink, bordercolor=paper)
+
