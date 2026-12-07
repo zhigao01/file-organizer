@@ -29,7 +29,7 @@ python file-organizer.py
 可选依赖，缺了也能启动，只是会降级：
 
 ```bash
-python -m pip install -r desktop/requirements.txt
+python -m pip install -r file-organizer-requirements.txt
 ```
 
 - `pypinyin`：中文按拼音排序，没有它就按系统区域排序
