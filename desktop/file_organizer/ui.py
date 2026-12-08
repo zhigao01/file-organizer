@@ -37,6 +37,7 @@ filedialog = None
 messagebox = None
 BUNDLED_FAMILY = ""
 BUNDLED_FAMILIES: list[str] = []
+STAGED_FONTS: list[Path] = []
 
 def enable_windows_dpi() -> None:
     if sys.platform != "win32":
@@ -262,41 +263,67 @@ def _fontconfig_add_files(files: list[Path]) -> None:
             continue
 
 
+def _stage_fonts(files: list[Path]) -> list[Path]:
+    """复制到没有空格的路径。Tk / fontconfig 对 'SimHei .ttf' 这种名字会装不上。"""
+    stage = files[0].parent / ".loaded"
+    stage.mkdir(exist_ok=True)
+    staged: list[Path] = []
+    for index, path in enumerate(files):
+        stem = "".join(ch for ch in path.stem if ch.isascii() and (ch.isalnum() or ch in "-_"))
+        target = stage / f"{stem or 'font' + str(index)}{path.suffix.lower()}"
+        data = path.read_bytes()
+        if not target.is_file() or target.stat().st_size != len(data):
+            target.write_bytes(data)
+        staged.append(target)
+    return staged
+
+
 def register_project_fonts() -> None:
     """只使用项目 font 目录里的字体。必须在 import tkinter 之前调用。"""
+    global STAGED_FONTS
     files = _font_files()
     if not files:
         return
-    for path in files:
+    staged = _stage_fonts(files)
+    STAGED_FONTS = staged
+    for path in staged:
         _remember_names(_font_names(path))
         _remember_names(_fc_query_names(path))
     if sys.platform == "win32":
         return
-    user_dir = _publish_user_fonts(files)
-    folder = files[0].parent.resolve()
-    cache = folder / ".cache"
+    primary = next((name for name in BUNDLED_FAMILIES if name.isascii()), BUNDLED_FAMILIES[0])
+    folder = staged[0].parent.resolve()
+    cache = folder / "cache"
     cache.mkdir(exist_ok=True)
-    prefer = "".join(f"      <family>{name}</family>\n" for name in BUNDLED_FAMILIES[:8])
+    stale = files[0].parent / "fonts.conf"
+    if stale.is_file():
+        stale.unlink()
     conf = folder / "fonts.conf"
     conf.write_text(
         "<?xml version=\"1.0\"?>\n"
         "<fontconfig>\n"
-        f"  <dir>{folder}</dir>\n"
-        f"  <dir>{user_dir}</dir>\n"
-        f"  <cachedir>{cache}</cachedir>\n"
         "  <include ignore_missing=\"yes\">/etc/fonts/fonts.conf</include>\n"
-        "  <alias>\n"
-        "    <family>sans-serif</family>\n"
-        "    <prefer>\n"
-        f"{prefer}"
-        "    </prefer>\n"
-        "  </alias>\n"
+        f"  <dir>{folder}</dir>\n"
+        f"  <cachedir>{cache}</cachedir>\n"
+        "  <match target=\"pattern\">\n"
+        "    <edit name=\"family\" mode=\"assign\" binding=\"strong\">\n"
+        f"      <string>{primary}</string>\n"
+        "    </edit>\n"
+        "  </match>\n"
         "</fontconfig>\n",
         encoding="utf-8",
     )
     os.environ["FONTCONFIG_FILE"] = str(conf)
     os.environ.pop("FONTCONFIG_PATH", None)
-    _fontconfig_add_files(files)
+    _publish_user_fonts(staged)
+    _fontconfig_add_files(staged)
+    import subprocess
+    for binary in ("/usr/bin/fc-cache", "fc-cache"):
+        try:
+            subprocess.run([binary, "-f", str(folder)], check=False, capture_output=True, timeout=30)
+            break
+        except (OSError, subprocess.TimeoutExpired):
+            continue
 
 
 def launch_gui() -> None:
@@ -321,6 +348,6 @@ def launch_gui() -> None:
     filedialog = _filedialog
     messagebox = _messagebox
     if sys.platform == "win32":
-        _register_windows_fonts(_font_files())
+        _register_windows_fonts(STAGED_FONTS or _font_files())
     FileOrganizerUI().run()
 
