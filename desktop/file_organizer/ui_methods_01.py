@@ -5,7 +5,7 @@ def __init__(self) -> None:
     self.root.title("文件整理器")
     self.root.geometry("1040x680")
     self.root.minsize(760, 480)
-    self.font_name = self._pick_font()
+    self.font_name, self.font_has_zh = self._pick_font()
     self._apply_theme()
     self.records: list[FileRecord] = []
     self.by_id: dict[str, FileRecord] = {}
@@ -51,29 +51,70 @@ def __init__(self) -> None:
 def run(self) -> None:
     self.root.mainloop()
 
-def _pick_font(self) -> str:
-    families = set(tkfont.families(self.root))
+def _fontconfig_cjk(self) -> str:
+    """让 fontconfig 找一个真正覆盖中文的家族名。Tk 的 families() 经常漏掉它。"""
+    try:
+        import subprocess
+        done = subprocess.run(
+            ["fc-match", "-f", "%{family}\n%{lang}", ":lang=zh-cn"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    lines = [line.strip() for line in (done.stdout or "").splitlines() if line.strip()]
+    if not lines:
+        return ""
+    langs = lines[1].casefold() if len(lines) > 1 else ""
+    if "zh" not in langs.split("|"):
+        return ""
+    return lines[0].split(",")[0].strip()
+
+def _pick_font(self) -> tuple[str, bool]:
+    families = list(tkfont.families(self.root))
     folded = {name.casefold(): name for name in families}
-    for candidate in (
+
+    def listed(candidate: str) -> str:
+        if not candidate:
+            return ""
+        if candidate in families:
+            return candidate
+        return folded.get(candidate.casefold(), "")
+
+    fc_name = self._fontconfig_cjk()
+    # Xft 认 fontconfig 的家族名，哪怕 families() 里没有。
+    if fc_name:
+        return listed(fc_name) or fc_name, True
+
+    preferred = (
         "Microsoft YaHei UI",
         "Microsoft YaHei",
         "PingFang SC",
         "Noto Sans CJK SC",
         "Noto Sans CJK JP",
+        "Noto Sans CJK TC",
         "Source Han Sans SC",
+        "Source Han Sans CN",
         "WenQuanYi Micro Hei",
         "WenQuanYi Zen Hei",
         "Droid Sans Fallback",
-        "Noto Sans",
-        "DejaVu Sans",
-        "Liberation Sans",
-    ):
-        if candidate in families:
-            return candidate
-        found = folded.get(candidate.casefold())
+    )
+    for candidate in preferred:
+        found = listed(candidate)
         if found:
-            return found
-    return "TkDefaultFont"
+            return found, True
+    hints = ("cjk", "source han", "wqy", "wenquanyi", "droid sans fallback", "pingfang", "yahei", "uming", "ukai")
+    for name in families:
+        low = name.casefold()
+        if any(hint in low for hint in hints):
+            return name, True
+    for candidate in ("Noto Sans", "DejaVu Sans", "Liberation Sans"):
+        found = listed(candidate)
+        if found:
+            return found, False
+    return "TkDefaultFont", False
 
 def _apply_theme(self) -> None:
     paper, card, ink, muted = "#efeae0", "#fbf8f3", "#221e1a", "#6f675e"
@@ -86,6 +127,19 @@ def _apply_theme(self) -> None:
     if "clam" in style.theme_names():
         style.theme_use("clam")
     self.root.configure(bg=paper)
+    if self.font_has_zh and self.font_name and self.font_name != "TkDefaultFont":
+        for named, size, weight in (
+            ("TkDefaultFont", 10, "normal"),
+            ("TkTextFont", 10, "normal"),
+            ("TkHeadingFont", 10, "bold"),
+            ("TkMenuFont", 10, "normal"),
+            ("TkCaptionFont", 11, "bold"),
+            ("TkTooltipFont", 9, "normal"),
+        ):
+            try:
+                tkfont.nametofont(named).configure(family=self.font_name, size=size, weight=weight)
+            except tk.TclError:
+                pass
     font = (self.font_name, 10)
     bold = (self.font_name, 10, "bold")
     title = (self.font_name, 18, "bold")
