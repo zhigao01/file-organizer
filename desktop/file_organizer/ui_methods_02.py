@@ -6,10 +6,19 @@ def _build(self) -> None:
     header = ttk.Frame(self.root, padding=(16, 14, 16, 6))
     header.grid(row=0, column=0, sticky="ew")
     ttk.Label(header, text="文件整理器", style="Title.TLabel").pack(anchor="w")
-    if self.font_has_zh:
+    draws = False
+    if self.font_has_zh and self.font_name and self.font_name != "TkDefaultFont":
+        try:
+            sample = tkfont.Font(root=self.root, family=self.font_name, size=32)
+            draws = sample.measure("永") > 4
+        except tk.TclError:
+            draws = False
+    if draws:
         subtitle = "通用文件整理：分类、改名、隔离重复项。未勾选时处理当前列表；勾选后只处理勾选的文件。"
+    elif self.font_has_zh:
+        subtitle = f"Chinese font did not draw. Tk is using {self.font_name}. Rename the file to SimHei.ttf with no spaces."
     else:
-        subtitle = "把 ttf 字体放进 desktop/font/ 后再打开，例如 SimHei.ttf"
+        subtitle = "Put SimHei.ttf in the font folder next to file-organizer.py, then restart."
     ttk.Label(
         header,
         text=subtitle,
