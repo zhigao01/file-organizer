@@ -269,3 +269,47 @@ class FileOrganizer:
                 errors.append(f"{folder}: {exc}")
         return removed, errors
 
+    @staticmethod
+    def delete_emptied_dirs(root: Path, sources: list[Path], keep: list[Path] | None = None) -> tuple[list[Path], list[str]]:
+        """删掉移走文件后变空的文件夹。不删除根目录，也不删除仍要用来放文件的目录。"""
+        removed: list[Path] = []
+        errors: list[str] = []
+        try:
+            root_resolved = root.resolve()
+        except OSError as exc:
+            return removed, [str(exc)]
+        protected = {root_resolved}
+        for folder in keep or []:
+            try:
+                protected.add(folder.resolve())
+            except OSError:
+                continue
+        pending = sorted({item.parent for item in sources}, key=lambda item: len(item.parts), reverse=True)
+        seen: set[Path] = set()
+        for start in pending:
+            folder = start
+            while folder != folder.parent:
+                try:
+                    resolved = folder.resolve()
+                except OSError:
+                    break
+                if resolved in seen or resolved in protected:
+                    break
+                try:
+                    resolved.relative_to(root_resolved)
+                except ValueError:
+                    break
+                seen.add(resolved)
+                if folder.is_symlink() or not folder.is_dir():
+                    break
+                try:
+                    if any(folder.iterdir()):
+                        break
+                    folder.rmdir()
+                    removed.append(folder)
+                except OSError as exc:
+                    errors.append(f"{folder}: {exc}")
+                    break
+                folder = folder.parent
+        return removed, errors
+

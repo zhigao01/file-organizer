@@ -19,6 +19,7 @@ def __init__(self) -> None:
     self.view = "dirs"
     self.checked: set[str] = set()
     self.root_path: Path | None = None
+    self.roots: list[Path] = []
     self.sort_key = "name"
     self.sort_desc = False
     self.settings = load_settings()
@@ -28,8 +29,6 @@ def __init__(self) -> None:
     self.hidden_var = tk.BooleanVar(value=self.settings.include_hidden)
     self.settings_win = None
     self.status_var = tk.StringVar(value="打开一个文件夹开始整理。")
-    if self.font_has_zh and not self.font_ready:
-        self.status_var.set(f"Tk did not load font {self.font_name}")
     self.count_var = tk.StringVar(value="未打开文件夹")
     self.busy = False
     self.job = 0
@@ -66,6 +65,12 @@ def _font_actual(self, family: str) -> str:
         return ""
     return str(got or "")
 
+def _glyph_width(self, spec) -> int:
+    try:
+        return int(self.root.tk.call("font", "measure", spec, "永"))
+    except tk.TclError:
+        return 0
+
 def _pick_font(self) -> tuple[str, bool]:
     self.font_ready = False
     names = [name for name in BUNDLED_FAMILIES if name]
@@ -79,17 +84,14 @@ def _pick_font(self) -> tuple[str, bool]:
         found = listed.get(name.casefold())
         if found and found not in ordered:
             ordered.append(found)
-    for name in names:
-        if name not in ordered:
+        elif name not in ordered:
             ordered.append(name)
-    latin = {"dejavu sans", "noto sans", "liberation sans", "sans", "tkdefaultfont", "helvetica", "arial"}
     for name in ordered:
-        actual = self._font_actual(name)
-        low = actual.casefold()
-        if low and low not in latin and any(low == item.casefold() or item.casefold() in low or low in item.casefold() for item in names):
+        if self._glyph_width(name) > 4:
             self.font_ready = True
-            return actual, True
-    return ordered[0], True
+            actual = self._font_actual(name)
+            return actual or name, True
+    return ordered[0], False
 
 def _apply_theme(self) -> None:
     paper, card, ink, muted = "#efeae0", "#fbf8f3", "#221e1a", "#6f675e"
@@ -117,9 +119,13 @@ def _apply_theme(self) -> None:
                 tkfont.nametofont(named).configure(family=self.font_name, size=size, weight=weight)
             except tk.TclError:
                 pass
-    font = (self.font_name, 10)
-    bold = (self.font_name, 10, "bold")
-    title = (self.font_name, 18, "bold")
+        font = (self.font_name, 10)
+        bold = (self.font_name, 10, "bold")
+        title = (self.font_name, 18, "bold")
+    else:
+        font = (self.font_name, 10)
+        bold = (self.font_name, 10, "bold")
+        title = (self.font_name, 18, "bold")
     self.fonts = {"body": font, "bold": bold, "title": title}
     style.configure(".", background=paper, foreground=ink, font=font)
     style.configure("TFrame", background=paper)

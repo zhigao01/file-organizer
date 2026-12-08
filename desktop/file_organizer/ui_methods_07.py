@@ -154,26 +154,69 @@ def save_groups(self) -> None:
     if self.view != "grouped" or not self.groups or self.root_path is None:
         messagebox.showinfo("保存分组", "请先打开文件夹并完成一次分类，再保存。")
         return
-    plans: list[tuple[Path, Path]] = []
-    reserved: set[str] = set()
+    jobs: list[tuple[Path, list[str], str]] = []
     for group in self.view_groups():
         parts = [sanitize_folder_name(part) for part in group.label.replace("\\", "/").split("/") if part.strip()]
-        dest_dir = self.root_path.joinpath(*parts) if parts else self.root_path / "未命名"
+        if not parts:
+            parts = ["未命名"]
         for item in group.files:
             if item.id not in self.checked:
                 continue
-            target = unique_path(dest_dir / item.name, reserved)
-            reserved.add(str(target))
-            try:
-                if item.path.resolve() == target.resolve():
-                    continue
-            except OSError:
-                pass
-            plans.append((item.path, target))
-    if not plans:
+            jobs.append((item.path, parts, item.name))
+    if not jobs:
         messagebox.showinfo("保存分组", "没有勾选的文件。未勾选的会留在原地。")
         return
-    if not self.confirm_plans("保存分组", plans):
+    dest_holder = {"path": ""}
+    win = tk.Toplevel(self.root)
+    win.title("保存分组")
+    win.geometry("680x440")
+    win.minsize(480, 280)
+    win.transient(self.root)
+    win.grab_set()
+    frame = ttk.Frame(win, padding=12)
+    frame.pack(fill="both", expand=True)
+    ttk.Label(frame, text=f"共 {len(jobs)} 个文件。点「移动」后先选择目标文件夹，再确认才会移动。").pack(anchor="w")
+    box = tk.Listbox(frame, font=self.fonts["body"])
+    box.pack(fill="both", expand=True, pady=8)
+    for src, parts, name in jobs[:300]:
+        box.insert("end", f"{src.name}  →  {'/'.join(parts)}/{name}")
+    if len(jobs) > 300:
+        box.insert("end", f"… 还有 {len(jobs) - 300} 个")
+    buttons = ttk.Frame(frame)
+    buttons.pack(anchor="e")
+
+    def move() -> None:
+        win.grab_release()
+        picked = self.choose_directory("选择分组要移动到的文件夹", str(self.root_path) if self.root_path else str(Path.home()))
+        if not picked:
+            if win.winfo_exists():
+                win.grab_set()
+            return
+        dest_holder["path"] = str(picked)
+        win.destroy()
+
+    ttk.Button(buttons, text="取消", command=win.destroy).pack(side="right")
+    ttk.Button(buttons, text="移动", style="Primary.TButton", command=move).pack(side="right", padx=(0, 8))
+    win.bind("<Escape>", lambda _event: win.destroy())
+    self.root.wait_window(win)
+    if not dest_holder["path"]:
+        return
+    dest_root = Path(dest_holder["path"])
+    plans: list[tuple[Path, Path]] = []
+    reserved: set[str] = set()
+    for src, parts, name in jobs:
+        target = unique_path(dest_root.joinpath(*parts) / name, reserved)
+        reserved.add(str(target))
+        try:
+            if src.resolve() == target.resolve():
+                continue
+        except OSError:
+            pass
+        plans.append((src, target))
+    if not plans:
+        messagebox.showinfo("保存分组", "这些文件已经在目标位置。")
+        return
+    if not self.confirm_plans("确认移动", plans, "移动", "确认"):
         return
     self._execute_moves(plans, "已按分组移动文件。")
 
@@ -191,7 +234,7 @@ def _transfer_selected(self, kind: str) -> None:
     if not ids:
         messagebox.showwarning(verb, f"请先勾选要{verb}的文件。")
         return
-    chosen = filedialog.askdirectory(title=f"选择{verb}到的文件夹")
+    chosen = self.choose_directory(f"选择{verb}到的文件夹", str(self.root_path) if self.root_path else str(Path.home()))
     if not chosen:
         return
     dest = Path(chosen)

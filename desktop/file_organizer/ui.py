@@ -39,6 +39,7 @@ BUNDLED_FAMILY = ""
 BUNDLED_FAMILIES: list[str] = []
 STAGED_FONTS: list[Path] = []
 
+
 def enable_windows_dpi() -> None:
     if sys.platform != "win32":
         return
@@ -50,6 +51,7 @@ def enable_windows_dpi() -> None:
             ctypes.windll.user32.SetProcessDPIAware()
     except Exception:
         pass
+
 
 class FileOrganizerUI:
     """Tk 界面。方法在同目录的 ui_methods_*.py，导入时装到这个类上。"""
@@ -180,33 +182,7 @@ def _remember_names(names: list[str]) -> None:
         BUNDLED_FAMILY = BUNDLED_FAMILIES[0]
 
 
-def _fc_query_names(path: Path) -> list[str]:
-    import subprocess
-
-    names: list[str] = []
-    for binary in ("/usr/bin/fc-query", "fc-query"):
-        try:
-            done = subprocess.run(
-                [binary, "-f", "%{family}\\n%{fullname}\\n", str(path)],
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=3,
-                errors="replace",
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            continue
-        for line in (done.stdout or "").splitlines():
-            for part in line.split(","):
-                part = part.strip()
-                if part and part not in names:
-                    names.append(part)
-        if names:
-            break
-    return names
-
-
-def _publish_user_fonts(files: list[Path]) -> Path:
+def _publish_user_fonts(files: list[Path]) -> None:
     import subprocess
 
     dest = Path.home() / ".local" / "share" / "fonts" / "file-organizer"
@@ -218,53 +194,14 @@ def _publish_user_fonts(files: list[Path]) -> Path:
             target.write_bytes(data)
     for binary in ("/usr/bin/fc-cache", "fc-cache"):
         try:
-            subprocess.run(
-                [binary, "-f", str(dest)],
-                check=False,
-                capture_output=True,
-                timeout=30,
-            )
+            subprocess.run([binary, "-f", str(dest)], check=False, capture_output=True, timeout=30)
             break
         except (OSError, subprocess.TimeoutExpired):
-            continue
-    return dest
-
-
-def _fontconfig_add_files(files: list[Path]) -> None:
-    import ctypes
-    import ctypes.util
-
-    libs: list[str] = []
-    conda = os.environ.get("CONDA_PREFIX", "")
-    if conda:
-        libs.append(os.path.join(conda, "lib", "libfontconfig.so.1"))
-    found = ctypes.util.find_library("fontconfig")
-    if found:
-        libs.append(found)
-    libs.append("libfontconfig.so.1")
-    seen: set[str] = set()
-    for lib in libs:
-        if not lib or lib in seen:
-            continue
-        seen.add(lib)
-        if os.path.isabs(lib) and not os.path.isfile(lib):
-            continue
-        try:
-            fc = ctypes.CDLL(lib)
-            fc.FcInit.restype = ctypes.c_int
-            fc.FcInit()
-            fc.FcConfigGetCurrent.restype = ctypes.c_void_p
-            fc.FcConfigAppFontAddFile.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
-            fc.FcConfigAppFontAddFile.restype = ctypes.c_int
-            config = fc.FcConfigGetCurrent()
-            for path in files:
-                fc.FcConfigAppFontAddFile(config, os.fsencode(path))
-        except (OSError, AttributeError):
             continue
 
 
 def _stage_fonts(files: list[Path]) -> list[Path]:
-    """复制到没有空格的路径。Tk / fontconfig 对 'SimHei .ttf' 这种名字会装不上。"""
+    """复制到没有空格的路径。Tk 对 'SimHei .ttf' 这种名字会装不上。"""
     stage = files[0].parent / ".loaded"
     stage.mkdir(exist_ok=True)
     staged: list[Path] = []
@@ -279,51 +216,17 @@ def _stage_fonts(files: list[Path]) -> list[Path]:
 
 
 def register_project_fonts() -> None:
-    """只使用项目 font 目录里的字体。必须在 import tkinter 之前调用。"""
-    global STAGED_FONTS
+    """让 Tk 使用 font 目录里的字体。"""
     files = _font_files()
     if not files:
         return
     staged = _stage_fonts(files)
-    STAGED_FONTS = staged
+    STAGED_FONTS.clear()
+    STAGED_FONTS.extend(staged)
     for path in staged:
         _remember_names(_font_names(path))
-        _remember_names(_fc_query_names(path))
-    if sys.platform == "win32":
-        return
-    primary = next((name for name in BUNDLED_FAMILIES if name.isascii()), BUNDLED_FAMILIES[0])
-    folder = staged[0].parent.resolve()
-    cache = folder / "cache"
-    cache.mkdir(exist_ok=True)
-    stale = files[0].parent / "fonts.conf"
-    if stale.is_file():
-        stale.unlink()
-    conf = folder / "fonts.conf"
-    conf.write_text(
-        "<?xml version=\"1.0\"?>\n"
-        "<fontconfig>\n"
-        "  <include ignore_missing=\"yes\">/etc/fonts/fonts.conf</include>\n"
-        f"  <dir>{folder}</dir>\n"
-        f"  <cachedir>{cache}</cachedir>\n"
-        "  <match target=\"pattern\">\n"
-        "    <edit name=\"family\" mode=\"assign\" binding=\"strong\">\n"
-        f"      <string>{primary}</string>\n"
-        "    </edit>\n"
-        "  </match>\n"
-        "</fontconfig>\n",
-        encoding="utf-8",
-    )
-    os.environ["FONTCONFIG_FILE"] = str(conf)
-    os.environ.pop("FONTCONFIG_PATH", None)
-    _publish_user_fonts(staged)
-    _fontconfig_add_files(staged)
-    import subprocess
-    for binary in ("/usr/bin/fc-cache", "fc-cache"):
-        try:
-            subprocess.run([binary, "-f", str(folder)], check=False, capture_output=True, timeout=30)
-            break
-        except (OSError, subprocess.TimeoutExpired):
-            continue
+    if sys.platform != "win32":
+        _publish_user_fonts(staged)
 
 
 def launch_gui() -> None:
@@ -350,4 +253,3 @@ def launch_gui() -> None:
     if sys.platform == "win32":
         _register_windows_fonts(STAGED_FONTS or _font_files())
     FileOrganizerUI().run()
-

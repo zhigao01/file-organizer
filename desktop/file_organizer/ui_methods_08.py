@@ -1,6 +1,6 @@
 """FileOrganizerUI 的一部分方法。由 ui.py 在导入时装到类上。"""
 
-def confirm_plans(self, title: str, plans: list[tuple[Path, Path]], verb: str = "移动") -> bool:
+def confirm_plans(self, title: str, plans: list[tuple[Path, Path]], verb: str = "移动", button: str | None = None) -> bool:
     win = tk.Toplevel(self.root)
     win.title(title)
     win.geometry("680x440")
@@ -10,7 +10,7 @@ def confirm_plans(self, title: str, plans: list[tuple[Path, Path]], verb: str = 
     accepted = {"ok": False}
     frame = ttk.Frame(win, padding=12)
     frame.pack(fill="both", expand=True)
-    ttk.Label(frame, text=f"共 {len(plans)} 个文件。确认后才会{verb}。" + ("原文件会留在原地，撤销会删掉这份副本。" if verb == "复制" else "之后可以撤销。")).pack(anchor="w")
+    ttk.Label(frame, text=f"共 {len(plans)} 个文件。确认后才会{verb}。" + ("原文件会留在原地，撤销会删掉这份副本。" if verb == "复制" else "之后可以撤销。变空的文件夹会删掉。")).pack(anchor="w")
     box = tk.Listbox(frame, font=self.fonts["body"])
     box.pack(fill="both", expand=True, pady=8)
     for src, dst in plans[:300]:
@@ -25,7 +25,7 @@ def confirm_plans(self, title: str, plans: list[tuple[Path, Path]], verb: str = 
         win.destroy()
 
     ttk.Button(buttons, text="取消", command=win.destroy).pack(side="right")
-    ttk.Button(buttons, text=verb, style="Primary.TButton", command=accept).pack(side="right", padx=(0, 8))
+    ttk.Button(buttons, text=button or verb, style="Primary.TButton", command=accept).pack(side="right", padx=(0, 8))
     win.bind("<Escape>", lambda _event: win.destroy())
     self.root.wait_window(win)
     return accepted["ok"]
@@ -65,6 +65,14 @@ def _execute_moves(self, plans: list[tuple[Path, Path]], done_message: str, kind
         self.suspend_poll = False
         self.set_busy(False)
         self.set_progress(0, 0)
+    emptied: list[Path] = []
+    empty_errors: list[str] = []
+    if kind == "move" and done and self.root_path is not None:
+        emptied, empty_errors = FileOrganizer.delete_emptied_dirs(
+            self.root_path,
+            [src for src, _dst in done],
+            [dst.parent for _src, dst in done],
+        )
     if done:
         self.undo_stack.append((kind, done, created))
     if kind == "copy" and done:
@@ -72,8 +80,9 @@ def _execute_moves(self, plans: list[tuple[Path, Path]], done_message: str, kind
         self.groups = None
         self.checked_only = False
     self.render()
-    self.status(done_message if not errors else f"{done_message} {len(errors)} 个失败。")
-    _show_errors("处理文件时出现问题", errors)
+    note = f" 已删除 {len(emptied)} 个空文件夹。" if emptied else ""
+    self.status((done_message if not errors else f"{done_message} {len(errors)} 个失败。") + note)
+    _show_errors("处理文件时出现问题", errors + empty_errors)
 
 def undo(self) -> None:
     if not self.require_idle():
@@ -158,12 +167,18 @@ def delete_selected(self) -> None:
 def delete_empty(self) -> None:
     if not self.require_idle():
         return
-    if self.root_path is None:
+    roots = list(self.roots) if self.roots else ([self.root_path] if self.root_path else [])
+    if not roots:
         messagebox.showwarning("空文件夹", "请先打开一个文件夹。")
         return
     if not messagebox.askyesno("空文件夹", "删除所选文件夹中的空目录？不会删除任何文件。"):
         return
-    removed, errors = FileOrganizer.delete_empty_dirs(self.root_path)
+    removed: list[Path] = []
+    errors: list[str] = []
+    for folder in roots:
+        part, errs = FileOrganizer.delete_empty_dirs(folder)
+        removed.extend(part)
+        errors.extend(errs)
     if removed:
         self.status(f"已删除 {len(removed)} 个空文件夹。")
         messagebox.showinfo("空文件夹", f"已删除 {len(removed)} 个空文件夹。")

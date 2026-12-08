@@ -116,7 +116,11 @@ def _build(self) -> None:
     self.tree.configure(yscrollcommand=scroll.set)
     self.tree.grid(row=0, column=0, sticky="nsew")
     scroll.grid(row=0, column=1, sticky="ns")
+    self._column_lines: list[tk.Frame] = []
     self.tree.bind("<Button-1>", self.on_click)
+    self.tree.bind("<ButtonRelease-1>", lambda _event: self.root.after_idle(self._place_column_lines), add="+")
+    self.tree.bind("<Configure>", lambda _event: self._place_column_lines(), add="+")
+    self._place_column_lines()
     self.tree.bind("<Double-1>", self.on_open)
     self.tree.bind("<Button-3>", self.on_context)
     self.tree.bind("<Button-2>", self.on_context)
@@ -139,4 +143,16 @@ def _build(self) -> None:
     self.progress = ttk.Progressbar(status, style="Pine.Horizontal.TProgressbar", mode="determinate")
     self.progress.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 0))
     self.refresh_headings()
+
+def _place_column_lines(self) -> None:
+    columns = list(self.tree["columns"])
+    if len(self._column_lines) != len(columns) - 1:
+        for line in self._column_lines:
+            line.destroy()
+        self._column_lines = [tk.Frame(self.tree, width=1, bg="#c4b8a6") for _key in columns[:-1]]
+    x = 0
+    for line, key in zip(self._column_lines, columns[:-1]):
+        x += int(self.tree.column(key, "width"))
+        line.place(x=x, y=0, relheight=1)
+        line.lift()
 

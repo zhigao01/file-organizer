@@ -133,6 +133,14 @@ def run_self_test() -> int:
             if folder.exists() and not any(folder.iterdir()):
                 folder.rmdir()
         check(src.is_file() and not dest_dir.exists(), "undo move")
+        nest = root / "待清空" / "里"
+        nest.mkdir(parents=True)
+        (nest / "a.txt").write_text("a", encoding="utf-8")
+        kept = root / "小说"
+        shutil.move(str(nest / "a.txt"), str(kept / "a.txt"))
+        gone, gone_errors = FileOrganizer.delete_emptied_dirs(root, [nest / "a.txt"], [kept])
+        check(not gone_errors and not nest.exists() and not (root / "待清空").exists(), "emptied dirs removed")
+        check((kept / "a.txt").is_file() and any(path.name == "里" for path in gone), "moved file kept")
 
     if failures:
         print("SELF-TEST FAILED")

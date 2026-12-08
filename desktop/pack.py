@@ -27,7 +27,7 @@ def main() -> None:
         font_dir = HERE / "font"
         if font_dir.is_dir():
             for path in sorted(font_dir.rglob("*")):
-                if not path.is_file() or ".cache" in path.parts or path.name == "fonts.conf":
+                if not path.is_file() or ".cache" in path.parts or ".loaded" in path.parts or path.name == "fonts.conf":
                     continue
                 archive.write(path, f"{PREFIX}/font/{path.relative_to(font_dir).as_posix()}")
     print(DEST)
