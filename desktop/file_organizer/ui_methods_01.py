@@ -28,6 +28,8 @@ def __init__(self) -> None:
     self.hidden_var = tk.BooleanVar(value=self.settings.include_hidden)
     self.settings_win = None
     self.status_var = tk.StringVar(value="打开一个文件夹开始整理。")
+    if self.font_has_zh and not self.font_ready:
+        self.status_var.set(f"Tk did not load font {self.font_name}")
     self.count_var = tk.StringVar(value="未打开文件夹")
     self.busy = False
     self.job = 0
@@ -65,13 +67,29 @@ def _font_actual(self, family: str) -> str:
     return str(got or "")
 
 def _pick_font(self) -> tuple[str, bool]:
-    family = BUNDLED_FAMILY
-    if not family:
+    self.font_ready = False
+    names = [name for name in BUNDLED_FAMILIES if name]
+    if BUNDLED_FAMILY and BUNDLED_FAMILY not in names:
+        names.insert(0, BUNDLED_FAMILY)
+    if not names:
         return "TkDefaultFont", False
-    actual = self._font_actual(family)
-    if actual and (actual.casefold() == family.casefold() or family.casefold() in actual.casefold() or actual.casefold() in family.casefold()):
-        return actual, True
-    return family, True
+    listed = {item.casefold(): item for item in tkfont.families(self.root)}
+    ordered: list[str] = []
+    for name in names:
+        found = listed.get(name.casefold())
+        if found and found not in ordered:
+            ordered.append(found)
+    for name in names:
+        if name not in ordered:
+            ordered.append(name)
+    latin = {"dejavu sans", "noto sans", "liberation sans", "sans", "tkdefaultfont", "helvetica", "arial"}
+    for name in ordered:
+        actual = self._font_actual(name)
+        low = actual.casefold()
+        if low and low not in latin and any(low == item.casefold() or item.casefold() in low or low in item.casefold() for item in names):
+            self.font_ready = True
+            return actual, True
+    return ordered[0], True
 
 def _apply_theme(self) -> None:
     paper, card, ink, muted = "#efeae0", "#fbf8f3", "#221e1a", "#6f675e"
@@ -85,6 +103,8 @@ def _apply_theme(self) -> None:
         style.theme_use("clam")
     self.root.configure(bg=paper)
     if self.font_has_zh and self.font_name and self.font_name != "TkDefaultFont":
+        safe = self.font_name.replace("\\", "\\\\").replace("{", "").replace("}", "")
+        self.root.option_add("*Font", "{" + safe + "} 10")
         for named, size, weight in (
             ("TkDefaultFont", 10, "normal"),
             ("TkTextFont", 10, "normal"),
