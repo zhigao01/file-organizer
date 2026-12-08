@@ -94,10 +94,8 @@ def classify_large(self) -> None:
     self._apply_groups(groups, f"列出 {len(groups[0].files)} 个大文件，默认不勾选。", select=False)
 
 def preview_selected(self) -> None:
-    record = None
-    if self.context_row and self.context_row in self.by_id:
-        record = self.by_id[self.context_row]
-    else:
+    record = self._context_record()
+    if record is None:
         for item_id in self.visible_file_ids():
             if item_id in self.checked:
                 record = self.by_id.get(item_id)
