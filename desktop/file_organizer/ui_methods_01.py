@@ -52,25 +52,28 @@ def run(self) -> None:
     self.root.mainloop()
 
 def _fontconfig_cjk(self) -> str:
-    """让 fontconfig 找一个真正覆盖中文的家族名。Tk 的 families() 经常漏掉它。"""
+    """向 fontconfig 要一个能写中文的家族名。Tk 的 families() 经常漏掉已安装的思源 / Noto CJK。"""
     try:
         import subprocess
         done = subprocess.run(
-            ["fc-match", "-f", "%{family}\n%{lang}", ":lang=zh-cn"],
+            ["fc-list", "-f", "%{family}\n", ":lang=zh-cn"],
             check=False,
             capture_output=True,
             text=True,
-            timeout=2,
+            timeout=3,
         )
     except (OSError, subprocess.TimeoutExpired):
         return ""
-    lines = [line.strip() for line in (done.stdout or "").splitlines() if line.strip()]
-    if not lines:
-        return ""
-    langs = lines[1].casefold() if len(lines) > 1 else ""
-    if "zh" not in langs.split("|"):
-        return ""
-    return lines[0].split(",")[0].strip()
+    names: list[str] = []
+    for line in (done.stdout or "").splitlines():
+        name = line.split(",")[0].strip()
+        if name and name not in names:
+            names.append(name)
+    for name in names:
+        low = name.casefold()
+        if "cjk sc" in low or "sans cn" in low or "source han sans sc" in low:
+            return name
+    return names[0] if names else ""
 
 def _pick_font(self) -> tuple[str, bool]:
     families = list(tkfont.families(self.root))
