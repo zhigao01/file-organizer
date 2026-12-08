@@ -5,7 +5,13 @@ def __init__(self) -> None:
     self.root.title("文件整理器")
     self.root.geometry("1040x680")
     self.root.minsize(760, 480)
-    self.font_name, self.font_has_zh = self._pick_font()
+    picked = self._pick_font()
+    if isinstance(picked, str):
+        low = picked.casefold()
+        self.font_name = picked
+        self.font_has_zh = any(hint in low for hint in ("cjk", "source han", "wqy", "wenquanyi", "hei", "pingfang", "yahei", "uming", "ukai", "droid sans fallback"))
+    else:
+        self.font_name, self.font_has_zh = picked
     self._apply_theme()
     self.records: list[FileRecord] = []
     self.by_id: dict[str, FileRecord] = {}
