@@ -74,8 +74,20 @@ def _show_errors(title: str, errors: list[str]) -> None:
     messagebox.showwarning(title, preview)
 
 
+def _use_system_fontconfig() -> None:
+    """Anaconda 自带的 Tk 不读 /etc/fonts，已安装的 Noto CJK 也会变成空按钮。"""
+    if sys.platform == "win32":
+        return
+    conf = "/etc/fonts/fonts.conf"
+    if os.path.isfile(conf):
+        os.environ["FONTCONFIG_FILE"] = conf
+    if os.path.isdir("/etc/fonts"):
+        os.environ["FONTCONFIG_PATH"] = "/etc/fonts"
+
+
 def launch_gui() -> None:
     global tk, ttk, tkfont, filedialog, messagebox
+    _use_system_fontconfig()
     enable_windows_dpi()
     try:
         import tkinter as _tk
