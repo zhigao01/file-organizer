@@ -263,6 +263,19 @@ def show_flat(self) -> None:
     self.status("已平铺当前文件。")
     self.render()
 
+def toggle_checked_only(self) -> None:
+    self.checked_only = not self.checked_only
+    if self.checked_only:
+        count = sum(1 for item in self.records if item.id in self.checked)
+        self.status(
+            f"只显示已勾选的 {count} 个文件。再点「只看勾选」可看全部。"
+            if count
+            else "没有已勾选的文件。再点「只看勾选」可看全部。"
+        )
+    else:
+        self.status("已显示全部文件。")
+    self.render()
+
 def _scope_text(self, chosen: list[FileRecord], visible_count: int) -> str:
     if chosen and len(chosen) != visible_count and any(item.id in self.checked for item in chosen):
         return f"已勾选的 {len(chosen)} 个文件"
