@@ -6,9 +6,13 @@ def _build(self) -> None:
     header = ttk.Frame(self.root, padding=(16, 14, 16, 6))
     header.grid(row=0, column=0, sticky="ew")
     ttk.Label(header, text="文件整理器", style="Title.TLabel").pack(anchor="w")
+    if self.font_has_zh:
+        subtitle = "通用文件整理：分类、改名、隔离重复项。未勾选时处理当前列表；勾选后只处理勾选的文件。"
+    else:
+        subtitle = "Chinese font missing, so buttons look blank. Fedora: sudo dnf install google-noto-sans-cjk-fonts    Debian: sudo apt install fonts-noto-cjk"
     ttk.Label(
         header,
-        text="通用文件整理：分类、改名、隔离重复项。未勾选时处理当前列表；勾选后只处理勾选的文件。",
+        text=subtitle,
         style="Muted.TLabel",
     ).pack(anchor="w", pady=(2, 0))
 
