@@ -9,7 +9,7 @@ def _build(self) -> None:
     if self.font_has_zh:
         subtitle = "通用文件整理：分类、改名、隔离重复项。未勾选时处理当前列表；勾选后只处理勾选的文件。"
     else:
-        subtitle = f"当前字体「{self.font_name}」没有汉字。若用的是 Anaconda，请改用：/usr/bin/python3 desktop/file-organizer.py"
+        subtitle = "把 ttf 字体放进 desktop/font/ 后再打开，例如 SimHei.ttf"
     ttk.Label(
         header,
         text=subtitle,
