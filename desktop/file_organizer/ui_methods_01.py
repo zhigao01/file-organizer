@@ -57,58 +57,6 @@ def __init__(self) -> None:
 def run(self) -> None:
     self.root.mainloop()
 
-def _fc_text(self, tool: str, args: list[str]) -> str:
-    import subprocess
-    for binary in (f"/usr/bin/{tool}", tool):
-        try:
-            done = subprocess.run(
-                [binary, *args],
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=3,
-                errors="replace",
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            continue
-        if done.stdout.strip():
-            return done.stdout
-    return ""
-
-def _cjk_candidates(self) -> list[str]:
-    """系统里能写中文的家族名。单独的 ttf/otf 优先，Tk 对 ttc 集合经常画不出字。"""
-    scored: list[tuple[int, str]] = []
-    seen: set[str] = set()
-    queries = (
-        ("fc-list", ["-f", "%{family}\t%{file}\n", ":lang=zh-cn"]),
-        ("fc-list", ["-f", "%{family}\t%{file}\n", ":lang=zh"]),
-        ("fc-match", ["-f", "%{family}\t%{file}\n", ":lang=zh-cn"]),
-    )
-    for tool, args in queries:
-        for line in self._fc_text(tool, args).splitlines():
-            family, _, path = line.partition("\t")
-            name = family.split(",")[0].strip()
-            if not name:
-                continue
-            key = name.casefold()
-            if key in seen:
-                continue
-            seen.add(key)
-            low = key
-            path_low = path.casefold()
-            score = 0
-            if path_low.endswith((".ttf", ".otf")):
-                score += 50
-            if path_low.endswith((".ttc", ".otc")):
-                score -= 20
-            if "cjk sc" in low or "sans cn" in low or "source han sans sc" in low:
-                score += 30
-            elif any(hint in low for hint in ("cjk", "source han", "wqy", "wenquanyi", "droid sans fallback", "hei")):
-                score += 10
-            scored.append((score, name))
-    scored.sort(key=lambda item: -item[0])
-    return [name for _score, name in scored]
-
 def _font_actual(self, family: str) -> str:
     try:
         got = tkfont.Font(root=self.root, family=family, size=10).actual().get("family", "")
@@ -117,43 +65,13 @@ def _font_actual(self, family: str) -> str:
     return str(got or "")
 
 def _pick_font(self) -> tuple[str, bool]:
-    candidates = self._cjk_candidates()
-    for name in (
-        "Noto Sans CJK SC",
-        "Noto Sans CJK JP",
-        "Source Han Sans SC",
-        "Source Han Sans CN",
-        "WenQuanYi Micro Hei",
-        "WenQuanYi Zen Hei",
-        "Droid Sans Fallback",
-        "Microsoft YaHei UI",
-        "Microsoft YaHei",
-        "PingFang SC",
-    ):
-        if name.casefold() not in {item.casefold() for item in candidates}:
-            candidates.append(name)
-    families = list(tkfont.families(self.root))
-    for name in families:
-        low = name.casefold()
-        if any(hint in low for hint in ("cjk", "source han", "wqy", "wenquanyi", "droid sans fallback", "pingfang", "yahei", "uming", "ukai")):
-            if name not in candidates:
-                candidates.append(name)
-    for name in candidates:
-        actual = self._font_actual(name)
-        if not actual:
-            continue
-        low = actual.casefold()
-        wanted = name.casefold()
-        same = low == wanted or wanted in low or low in wanted
-        cjk = any(hint in low for hint in ("cjk", "source han", "wqy", "wenquanyi", "hei", "pingfang", "yahei", "uming", "ukai", "droid"))
-        if same and cjk:
-            return actual, True
-    if candidates:
-        return candidates[0], True
-    for name in ("Noto Sans", "DejaVu Sans", "Liberation Sans"):
-        if name in families:
-            return name, False
-    return "TkDefaultFont", False
+    family = BUNDLED_FAMILY
+    if not family:
+        return "TkDefaultFont", False
+    actual = self._font_actual(family)
+    if actual and (actual.casefold() == family.casefold() or family.casefold() in actual.casefold() or actual.casefold() in family.casefold()):
+        return actual, True
+    return family, True
 
 def _apply_theme(self) -> None:
     paper, card, ink, muted = "#efeae0", "#fbf8f3", "#221e1a", "#6f675e"
