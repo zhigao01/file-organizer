@@ -36,6 +36,7 @@ tkfont = None
 filedialog = None
 messagebox = None
 BUNDLED_FAMILY = ""
+BUNDLED_FAMILIES: list[str] = []
 
 def enable_windows_dpi() -> None:
     if sys.platform != "win32":
@@ -97,11 +98,11 @@ def _font_files() -> list[Path]:
     return sorted(files, key=rank)
 
 
-def _sfnt_family(data: bytes) -> str:
+def _sfnt_names(data: bytes) -> list[str]:
     import struct
 
     if len(data) < 12:
-        return ""
+        return []
     count = struct.unpack(">H", data[4:6])[0]
     name_off = name_len = None
     for index in range(count):
@@ -111,17 +112,16 @@ def _sfnt_family(data: bytes) -> str:
         name_off, name_len = struct.unpack(">II", data[rec + 8 : rec + 16])
         break
     if name_off is None or name_off + 6 > len(data):
-        return ""
+        return []
     table = data[name_off : name_off + name_len]
     records, string_offset = struct.unpack(">HH", table[2:6])
-    chosen = ""
-    best = -1
+    found: list[str] = []
     for index in range(records):
         rec = 6 + index * 12
         if rec + 12 > len(table):
             break
         platform, encoding, _language, name_id, length, offset = struct.unpack(">HHHHHH", table[rec : rec + 12])
-        if name_id not in (1, 16):
+        if name_id not in (1, 4, 16):
             continue
         start = string_offset + offset
         raw = table[start : start + length]
@@ -135,23 +135,31 @@ def _sfnt_family(data: bytes) -> str:
         else:
             continue
         text = text.replace("\x00", "").strip()
-        if not text:
-            continue
-        rank = (2 if name_id == 16 else 1) + (1 if platform == 3 else 0)
-        if rank > best:
-            best = rank
-            chosen = text
-    return chosen
+        if text and text not in found:
+            found.append(text)
+    return found
 
 
-def _font_family_name(path: Path) -> str:
+def _font_names(path: Path) -> list[str]:
     import struct
 
     data = path.read_bytes()
+    blobs = [data]
     if data[:4] == b"ttcf" and len(data) >= 16:
-        offset = struct.unpack(">I", data[12:16])[0]
-        data = data[offset:]
-    return _sfnt_family(data) or path.stem.strip()
+        count = struct.unpack(">I", data[8:12])[0]
+        blobs = []
+        for index in range(min(count, 8)):
+            offset = struct.unpack(">I", data[12 + 4 * index : 16 + 4 * index])[0]
+            blobs.append(data[offset:])
+    names: list[str] = []
+    for blob in blobs:
+        for name in _sfnt_names(blob):
+            if name not in names:
+                names.append(name)
+    stem = path.stem.strip()
+    if stem and stem not in names:
+        names.append(stem)
+    return names
 
 
 def _register_windows_fonts(files: list[Path]) -> None:
@@ -162,30 +170,133 @@ def _register_windows_fonts(files: list[Path]) -> None:
         gdi.AddFontResourceExW(str(path), 0x10, 0)
 
 
+def _remember_names(names: list[str]) -> None:
+    global BUNDLED_FAMILY
+    for name in names:
+        if name and name not in BUNDLED_FAMILIES:
+            BUNDLED_FAMILIES.append(name)
+    if not BUNDLED_FAMILY and BUNDLED_FAMILIES:
+        BUNDLED_FAMILY = BUNDLED_FAMILIES[0]
+
+
+def _fc_query_names(path: Path) -> list[str]:
+    import subprocess
+
+    names: list[str] = []
+    for binary in ("/usr/bin/fc-query", "fc-query"):
+        try:
+            done = subprocess.run(
+                [binary, "-f", "%{family}\\n%{fullname}\\n", str(path)],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=3,
+                errors="replace",
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        for line in (done.stdout or "").splitlines():
+            for part in line.split(","):
+                part = part.strip()
+                if part and part not in names:
+                    names.append(part)
+        if names:
+            break
+    return names
+
+
+def _publish_user_fonts(files: list[Path]) -> Path:
+    import subprocess
+
+    dest = Path.home() / ".local" / "share" / "fonts" / "file-organizer"
+    dest.mkdir(parents=True, exist_ok=True)
+    for path in files:
+        target = dest / path.name
+        data = path.read_bytes()
+        if not target.is_file() or target.stat().st_size != len(data):
+            target.write_bytes(data)
+    for binary in ("/usr/bin/fc-cache", "fc-cache"):
+        try:
+            subprocess.run(
+                [binary, "-f", str(dest)],
+                check=False,
+                capture_output=True,
+                timeout=30,
+            )
+            break
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+    return dest
+
+
+def _fontconfig_add_files(files: list[Path]) -> None:
+    import ctypes
+    import ctypes.util
+
+    libs: list[str] = []
+    conda = os.environ.get("CONDA_PREFIX", "")
+    if conda:
+        libs.append(os.path.join(conda, "lib", "libfontconfig.so.1"))
+    found = ctypes.util.find_library("fontconfig")
+    if found:
+        libs.append(found)
+    libs.append("libfontconfig.so.1")
+    seen: set[str] = set()
+    for lib in libs:
+        if not lib or lib in seen:
+            continue
+        seen.add(lib)
+        if os.path.isabs(lib) and not os.path.isfile(lib):
+            continue
+        try:
+            fc = ctypes.CDLL(lib)
+            fc.FcInit.restype = ctypes.c_int
+            fc.FcInit()
+            fc.FcConfigGetCurrent.restype = ctypes.c_void_p
+            fc.FcConfigAppFontAddFile.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+            fc.FcConfigAppFontAddFile.restype = ctypes.c_int
+            config = fc.FcConfigGetCurrent()
+            for path in files:
+                fc.FcConfigAppFontAddFile(config, os.fsencode(path))
+        except (OSError, AttributeError):
+            continue
+
+
 def register_project_fonts() -> None:
     """只使用项目 font 目录里的字体。必须在 import tkinter 之前调用。"""
-    global BUNDLED_FAMILY
     files = _font_files()
-    BUNDLED_FAMILY = _font_family_name(files[0]) if files else ""
-    if sys.platform == "win32" or not files:
+    if not files:
         return
+    for path in files:
+        _remember_names(_font_names(path))
+        _remember_names(_fc_query_names(path))
+    if sys.platform == "win32":
+        return
+    user_dir = _publish_user_fonts(files)
     folder = files[0].parent.resolve()
     cache = folder / ".cache"
     cache.mkdir(exist_ok=True)
+    prefer = "".join(f"      <family>{name}</family>\n" for name in BUNDLED_FAMILIES[:8])
     conf = folder / "fonts.conf"
-    directory = str(folder).replace("&", "&")
-    cachedir = str(cache.resolve()).replace("&", "&")
     conf.write_text(
         "<?xml version=\"1.0\"?>\n"
         "<fontconfig>\n"
-        f"  <dir>{directory}</dir>\n"
-        f"  <cachedir>{cachedir}</cachedir>\n"
+        f"  <dir>{folder}</dir>\n"
+        f"  <dir>{user_dir}</dir>\n"
+        f"  <cachedir>{cache}</cachedir>\n"
         "  <include ignore_missing=\"yes\">/etc/fonts/fonts.conf</include>\n"
+        "  <alias>\n"
+        "    <family>sans-serif</family>\n"
+        "    <prefer>\n"
+        f"{prefer}"
+        "    </prefer>\n"
+        "  </alias>\n"
         "</fontconfig>\n",
         encoding="utf-8",
     )
     os.environ["FONTCONFIG_FILE"] = str(conf)
     os.environ.pop("FONTCONFIG_PATH", None)
+    _fontconfig_add_files(files)
 
 
 def launch_gui() -> None:
